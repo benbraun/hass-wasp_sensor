@@ -194,6 +194,33 @@ class WaspTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(entity.is_on)
         self.assertEqual(self.hass.states.get(entity.entity_id).state, "unavailable")
 
+    async def test_removal_after_startup_does_not_log_stale_listener(self):
+        from homeassistant.const import EVENT_HOMEASSISTANT_STARTED
+
+        self.hass.set_state(CoreState.not_running)
+        entity = await self.sensor()
+        self.hass.set_state(CoreState.running)
+        self.hass.bus.async_fire(EVENT_HOMEASSISTANT_STARTED)
+        await self.hass.async_block_till_done()
+        self.hass.states.async_set("binary_sensor.motion", "on")
+        await self.settle()
+        self.assertTrue(entity.is_on)
+        with self.assertNoLogs("homeassistant.core", level="ERROR"):
+            await entity.async_remove()
+
+    async def test_platform_signals_ready_when_entity_setup_fails(self):
+        from custom_components.wasp_sensor.binary_sensor import async_setup_platform
+
+        ready = asyncio.get_running_loop().create_future()
+        with self.assertRaises(KeyError):
+            await async_setup_platform(
+                self.hass,
+                {},
+                None,
+                {"entities": [{}], "registrar": AsyncMock(), "ready": ready},
+            )
+        self.assertTrue(ready.done())
+
     async def test_unloading_cancels_pending_close(self):
         self.hass.states.async_set("binary_sensor.motion", "on")
         entity = await self.sensor()
@@ -250,6 +277,27 @@ class WaspTests(unittest.IsolatedAsyncioTestCase):
                 "wasp_sensor", "reload", {}, blocking=True
             )
         self.assertIsNotNone(self.hass.states.get(entity.entity_id))
+
+    async def test_reload_works_after_failed_initial_setup(self):
+        from homeassistant.exceptions import HomeAssistantError
+
+        with patch(
+            "custom_components.wasp_sensor.discovery.async_load_platform",
+            AsyncMock(side_effect=RuntimeError("setup failed")),
+        ):
+            await async_setup(self.hass, {"wasp_sensor": [{"name": "room"}]})
+            await self.hass.async_block_till_done()
+        with (
+            patch(
+                "custom_components.wasp_sensor.conf_util.async_hass_config_yaml",
+                AsyncMock(side_effect=HomeAssistantError("invalid YAML")),
+            ) as load_yaml,
+            self.assertLogs("custom_components.wasp_sensor", level="ERROR"),
+        ):
+            await self.hass.services.async_call(
+                "wasp_sensor", "reload", {}, blocking=True
+            )
+        load_yaml.assert_awaited_once()
 
     async def test_ui_flow_applies_optional_defaults(self):
         from custom_components.wasp_sensor.config_flow import WaspConfigFlow

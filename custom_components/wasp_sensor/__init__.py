@@ -99,7 +99,9 @@ async def async_setup(hass: HomeAssistant, hass_config: ConfigType) -> bool:
 
     async def reload_scripts_handler(_) -> None:
         async with reload_lock:
-            await setup_task
+            # Wait for initial setup without re-raising its failure, so a failed
+            # startup can still be fixed with a reload.
+            await asyncio.wait([setup_task])
             await reload_yaml()
 
     async def reload_yaml() -> None:

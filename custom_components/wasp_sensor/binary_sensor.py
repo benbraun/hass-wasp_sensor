@@ -10,7 +10,6 @@ from homeassistant.components.binary_sensor import (
     BinarySensorEntityDescription,
 )
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import EVENT_HOMEASSISTANT_STARTED
 from homeassistant.core import Event, EventStateChangedData, HomeAssistant, callback
 from homeassistant.helpers.entity_platform import (
     AddConfigEntryEntitiesCallback,
@@ -19,6 +18,7 @@ from homeassistant.helpers.entity_platform import (
 )
 from homeassistant.helpers.event import async_call_later, async_track_state_change_event
 from homeassistant.helpers.restore_state import RestoreEntity
+from homeassistant.helpers.start import async_at_started
 from homeassistant.helpers.typing import ConfigType, DiscoveryInfoType
 
 from .const import (
@@ -44,19 +44,19 @@ async def async_setup_platform(
     """Set up legacy YAML sensors without changing their unique IDs."""
     if discovery_info is None:
         return
-    entities = [
-        WaspBinarySensor(
-            BinarySensorEntityDescription(
-                key="occupancy",
-                name=item[CONF_NAME],
-                device_class=BinarySensorDeviceClass.OCCUPANCY,
-            ),
-            f"{DOMAIN}_{item[CONF_NAME]}",
-            item,
-        )
-        for item in discovery_info["entities"]
-    ]
     try:
+        entities = [
+            WaspBinarySensor(
+                BinarySensorEntityDescription(
+                    key="occupancy",
+                    name=item[CONF_NAME],
+                    device_class=BinarySensorDeviceClass.OCCUPANCY,
+                ),
+                f"{DOMAIN}_{item[CONF_NAME]}",
+                item,
+            )
+            for item in discovery_info["entities"]
+        ]
         # Awaited (unlike async_add_entities) so reload can wait for registration.
         await async_get_current_platform().async_add_entities(entities)
         await discovery_info["registrar"](entities)
@@ -130,14 +130,9 @@ class WaspBinarySensor(BinarySensorEntity, RestoreEntity):
         if state := await self.async_get_last_state():
             self._wasp_in_box = state.attributes.get("wasp_in_box") is True
         self.async_on_remove(self._cancel_timers)
-        if self.hass.is_running:
-            self._startup()
-        else:
-            self.async_on_remove(
-                self.hass.bus.async_listen_once(
-                    EVENT_HOMEASSISTANT_STARTED, self._startup
-                )
-            )
+        # The helper's unsubscribe is safe after the started event has fired; a
+        # raw async_listen_once unsubscribe logs an error on later removal.
+        self.async_on_remove(async_at_started(self.hass, self._startup))
 
     @callback
     def async_entity_id_changed(self, old_entity_id: str) -> None:
@@ -149,7 +144,7 @@ class WaspBinarySensor(BinarySensorEntity, RestoreEntity):
         super().async_entity_id_changed(old_entity_id)
 
     @callback
-    def _startup(self, event: Event | None = None) -> None:
+    def _startup(self, _hass: HomeAssistant) -> None:
         self._evaluate()
         sources = list(self._motion.keys() | self._doors.keys())
         if sources:

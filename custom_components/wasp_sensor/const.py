@@ -4,7 +4,7 @@
 NAME = "Wasp Sensor"
 DOMAIN = "wasp_sensor"
 DOMAIN_DATA = f"{DOMAIN}_data"
-VERSION = "0.2.0"
+VERSION = "0.2.1"
 ISSUE_URL = "https://github.com/benbraun/hass-wasp_sensor/issues"
 
 # Platforms
