@@ -31,5 +31,11 @@
         "description": "Select motion and door sensors to infer occupancy in a closed room."
       }
     }
+  },
+  "services": {
+    "reload": {
+      "name": "Reload",
+      "description": "Reloads Wasp sensors from the YAML configuration."
+    }
   }
 }

@@ -9,8 +9,12 @@ from unittest.mock import AsyncMock, patch
 from homeassistant.components.binary_sensor import BinarySensorEntityDescription
 from homeassistant.config_entries import ConfigEntries
 from homeassistant.core import CoreState, HomeAssistant
-from homeassistant.helpers import device_registry as dr
-from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import (
+    device_registry as dr,
+    entity_platform,
+    entity_registry as er,
+    frame,
+)
 from homeassistant.helpers.entity_component import EntityComponent
 
 from custom_components.wasp_sensor import ENTRY_SCHEMA, async_setup, vol
@@ -22,8 +26,12 @@ class WaspTests(unittest.IsolatedAsyncioTestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.hass = HomeAssistant(self.tmp.name)
         self.hass.config_entries = ConfigEntries(self.hass, {})
+        # Usage reports raise unless the frame helper is set up, as in bootstrap.
+        frame.async_setup(self.hass)
         dr.async_setup(self.hass)
         await dr.async_load(self.hass)
+        # Since 2026.11 the entity registry waits for config entries to load.
+        await self.hass.config_entries.async_initialize()
         await er.async_load(self.hass)
         self.hass.set_state(CoreState.running)
         self.component = EntityComponent(
@@ -52,7 +60,6 @@ class WaspTests(unittest.IsolatedAsyncioTestCase):
         entity = WaspBinarySensor(
             BinarySensorEntityDescription(key="occupancy", name="room"),
             "wasp_sensor_room",
-            self.hass,
             config,
         )
         with patch.object(
@@ -232,14 +239,16 @@ class WaspTests(unittest.IsolatedAsyncioTestCase):
         ):
             await async_setup(self.hass, {"wasp_sensor": [{"name": "room"}]})
             await self.hass.async_block_till_done()
-        with patch(
-            "custom_components.wasp_sensor.conf_util.async_hass_config_yaml",
-            AsyncMock(side_effect=HomeAssistantError("invalid YAML")),
+        with (
+            patch(
+                "custom_components.wasp_sensor.conf_util.async_hass_config_yaml",
+                AsyncMock(side_effect=HomeAssistantError("invalid YAML")),
+            ),
+            self.assertLogs("custom_components.wasp_sensor", level="ERROR"),
         ):
-            with self.assertLogs("custom_components.wasp_sensor", level="ERROR"):
-                await self.hass.services.async_call(
-                    "wasp_sensor", "reload", {}, blocking=True
-                )
+            await self.hass.services.async_call(
+                "wasp_sensor", "reload", {}, blocking=True
+            )
         self.assertIsNotNone(self.hass.states.get(entity.entity_id))
 
     async def test_ui_flow_applies_optional_defaults(self):
@@ -305,8 +314,9 @@ class WaspTests(unittest.IsolatedAsyncioTestCase):
             Path(__file__).resolve().parents[1] / "custom_components"
         )
         loader.async_setup(self.hass)
-        await self.hass.config_entries.async_initialize()
         self.assertTrue(await async_setup_component(self.hass, "wasp_sensor", {}))
+        reports = patch("homeassistant.config_entries.report_usage").start()
+        self.addCleanup(patch.stopall)
         result = await self.hass.config_entries.flow.async_init(
             "wasp_sensor",
             context={"source": "user"},
@@ -319,6 +329,9 @@ class WaspTests(unittest.IsolatedAsyncioTestCase):
         )
         await self.hass.async_block_till_done()
         entry = result["result"]
+        # OptionsFlowWithReload reloads; an update listener too is an error in 2026.12.
+        self.assertEqual(entry.update_listeners, [])
+        self.assertEqual(self.ui_entity()._timeout, 5)
         self.hass.states.async_set("binary_sensor.motion", "on")
         await self.settle()
         self.assertEqual(self.hass.states.get("binary_sensor.ui_room").state, "on")
@@ -333,5 +346,44 @@ class WaspTests(unittest.IsolatedAsyncioTestCase):
         )
         await self.hass.async_block_till_done()
         self.assertEqual(result["type"], "create_entry")
+        self.assertEqual(self.ui_entity()._timeout, 0)
         self.assertEqual(self.hass.states.get("binary_sensor.ui_room").state, "on")
         self.assertTrue(await self.hass.config_entries.async_unload(entry.entry_id))
+        self.assertEqual(entry.state.value, "not_loaded")
+        # Entry methods return None, so no boolean-return usage is reported.
+        reports.assert_not_called()
+
+    def ui_entity(self):
+        [entity] = [
+            entity
+            for platform in entity_platform.async_get_platforms(
+                self.hass, "wasp_sensor"
+            )
+            for entity in platform.entities.values()
+            if entity.entity_id == "binary_sensor.ui_room"
+        ]
+        return entity
+
+    async def test_entity_id_change_is_in_place_and_keeps_tracking(self):
+        entity = await self.sensor()
+        self.hass.states.async_set("binary_sensor.motion", "on")
+        await self.settle()
+        self.assertTrue(entity.is_on)
+        old_entity_id = entity.entity_id
+        with patch.object(
+            WaspBinarySensor,
+            "async_added_to_hass",
+            AsyncMock(side_effect=AssertionError("re-added")),
+        ):
+            er.async_get(self.hass).async_update_entity(
+                old_entity_id, new_entity_id="binary_sensor.renamed_room"
+            )
+            await self.hass.async_block_till_done()
+        self.assertEqual(entity.entity_id, "binary_sensor.renamed_room")
+        self.assertIsNone(self.hass.states.get(old_entity_id))
+        self.assertEqual(self.hass.states.get("binary_sensor.renamed_room").state, "on")
+        self.hass.states.async_set("binary_sensor.door", "on")
+        await self.settle()
+        self.assertEqual(
+            self.hass.states.get("binary_sensor.renamed_room").state, "off"
+        )

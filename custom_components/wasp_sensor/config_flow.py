@@ -5,11 +5,14 @@ from __future__ import annotations
 import logging
 from typing import Any, Final
 
-import voluptuous as vol
 from homeassistant.components import binary_sensor
-from homeassistant.config_entries import ConfigEntry, ConfigFlow, OptionsFlow
+from homeassistant.config_entries import (
+    ConfigEntry,
+    ConfigFlow,
+    ConfigFlowResult,
+    OptionsFlowWithReload,
+)
 from homeassistant.core import callback
-from homeassistant.data_entry_flow import FlowResult
 from homeassistant.helpers.selector import (
     DurationSelector,
     DurationSelectorConfig,
@@ -17,6 +20,7 @@ from homeassistant.helpers.selector import (
     EntitySelectorConfig,
     TextSelector,
 )
+import voluptuous as vol
 
 from .const import (
     CONF_BOX_INV_SENSORS,
@@ -75,7 +79,7 @@ class WaspConfigFlow(ConfigFlow, domain=DOMAIN):
 
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
-    ) -> FlowResult:
+    ) -> ConfigFlowResult:
         """Handle the initial step."""
         errors: dict[str, str] = {}
 
@@ -111,13 +115,13 @@ class WaspConfigFlow(ConfigFlow, domain=DOMAIN):
     @callback
     def async_get_options_flow(
         config_entry: ConfigEntry,
-    ) -> OptionsFlow:
+    ) -> OptionsFlowWithReload:
         """Create the options flow."""
         return WaspOptionsFlowHandler()
 
 
-class WaspOptionsFlowHandler(OptionsFlow):
-    """Handle the options flow for Wasp in a Box."""
+class WaspOptionsFlowHandler(OptionsFlowWithReload):
+    """Handle the options flow; changed options reload the entry."""
 
     OPTIONS_SCHEMA = vol.Schema(
         {
@@ -149,7 +153,7 @@ class WaspOptionsFlowHandler(OptionsFlow):
 
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
-    ) -> FlowResult:
+    ) -> ConfigFlowResult:
         """Manage the options."""
         errors: dict[str, str] = {}
 

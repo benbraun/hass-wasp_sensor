@@ -7,10 +7,7 @@ https://github.com/benbraun/hass-wasp_sensor
 
 import asyncio
 import logging
-from typing import List
 
-import homeassistant.helpers.config_validation as cv
-import voluptuous as vol
 from homeassistant import config as conf_util
 from homeassistant.components.binary_sensor import BinarySensorEntity
 from homeassistant.config_entries import ConfigEntry
@@ -18,9 +15,10 @@ from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import discovery
+import homeassistant.helpers.config_validation as cv
 from homeassistant.helpers.typing import ConfigType
 from homeassistant.loader import async_get_integration
-from voluptuous.schema_builder import ALLOW_EXTRA, PREVENT_EXTRA
+import voluptuous as vol
 
 from .const import (
     BINARY_SENSOR,
@@ -58,24 +56,26 @@ ENTRY_SCHEMA = vol.Schema(
             CONF_SENSOR_CHANGE_DELAY, default=DEFAULT_SENSOR_CHANGE_DELAY
         ): vol.All(vol.Coerce(float), vol.Range(min=0)),
     },
-    extra=PREVENT_EXTRA,
+    extra=vol.PREVENT_EXTRA,
 )
 
-CONFIG_SCHEMA = vol.Schema({vol.Optional(DOMAIN): [ENTRY_SCHEMA]}, extra=ALLOW_EXTRA)
+CONFIG_SCHEMA = vol.Schema(
+    {vol.Optional(DOMAIN): [ENTRY_SCHEMA]}, extra=vol.ALLOW_EXTRA
+)
 
 
 class EntityRegistry:
     """Handle Registering Entities for later Destruction"""
 
     def __init__(self) -> None:
-        self.registered_entities: List[BinarySensorEntity] = []
+        self.registered_entities: list[BinarySensorEntity] = []
 
-    async def register_entities(self, entities: List[BinarySensorEntity]) -> None:
+    async def register_entities(self, entities: list[BinarySensorEntity]) -> None:
         """Perform Entity Registration"""
         for entity in entities:
             self.registered_entities.append(entity)
 
-    async def shutdown(self):
+    async def shutdown(self) -> None:
         """Destroy all Entities"""
         for entity in self.registered_entities:
             await entity.async_remove()
@@ -130,7 +130,7 @@ async def async_setup(hass: HomeAssistant, hass_config: ConfigType) -> bool:
 
 async def start_it_up(
     hass: HomeAssistant, hass_config: ConfigType, registry: EntityRegistry
-):
+) -> None:
     """Handle Startup Tasks"""
 
     if not hass.data[DOMAIN]:
@@ -154,22 +154,15 @@ async def start_it_up(
         await ready
 
 
-async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
-    """Set up Wasp in a Box from a config entry."""
+async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Set up Wasp in a Box from a config entry.
 
+    Options changes reload the entry through OptionsFlowWithReload, so there is
+    deliberately no update listener (combining both is an error from 2026.12).
+    """
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
 
-    entry.async_on_unload(entry.add_update_listener(update_listener))
 
-    return True
-
-
-async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     """Unload a config entry."""
-    return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
-
-
-async def update_listener(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """Handle options update."""
-    _LOGGER.debug("Configuration options updated, reloading Wasp in a Box integration")
-    await hass.config_entries.async_reload(entry.entry_id)
+    await hass.config_entries.async_unload_platforms_or_raise(entry, PLATFORMS)

@@ -1,0 +1,11 @@
+[tool.ruff]
+target-version = "py314"
+
+[tool.ruff.lint]
+select = ["B", "E", "F", "I", "RUF", "SIM", "UP", "W"]
+ignore = ["E501"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["custom_components.wasp_sensor", "tests"]
+force-sort-within-sections = true
+combine-as-imports = true

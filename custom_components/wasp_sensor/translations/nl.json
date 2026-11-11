@@ -31,5 +31,11 @@
         "description": "Selecteer bewegings- en deursensoren om aanwezigheid in een gesloten ruimte te bepalen."
       }
     }
+  },
+  "services": {
+    "reload": {
+      "name": "Herladen",
+      "description": "Laadt de Wasp-sensoren opnieuw uit de YAML-configuratie."
+    }
   }
 }

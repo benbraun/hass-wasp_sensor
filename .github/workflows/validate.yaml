@@ -24,8 +24,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - name: Test with Home Assistant 2026.9.3
+      - name: Test with Home Assistant 2026.11.1
         run: >-
           docker run --rm -v "$PWD:/work" -w /work
-          --entrypoint python ghcr.io/home-assistant/home-assistant:2026.9.3
+          --entrypoint python ghcr.io/home-assistant/home-assistant:2026.11.1
           -m unittest discover -s tests -v

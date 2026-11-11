@@ -4,7 +4,7 @@ Wasp Sensor infers occupancy from motion inside a closed room. Once motion is
 confirmed with all doors closed, occupancy stays on until a door opens. It is a
 local, event-driven helper with no network dependencies or polling.
 
-Requires Home Assistant 2026.9 or later. Install with HACS using the custom
+Requires Home Assistant 2026.11 or later. Install with HACS using the custom
 integration repository `https://github.com/benbraun/hass-wasp_sensor`, or copy
 `custom_components/wasp_sensor` into your Home Assistant `custom_components`
 directory and restart Home Assistant.
@@ -89,7 +89,7 @@ Or use the production runtime image:
 
 ```sh
 docker run --rm -v "$PWD:/work" -w /work --entrypoint python \
-  ghcr.io/home-assistant/home-assistant:2026.9.3 \
+  ghcr.io/home-assistant/home-assistant:2026.11.1 \
   -m unittest discover -s tests -v
 ```
 
