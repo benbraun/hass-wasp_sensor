@@ -1,6 +1,10 @@
 {
   "domain": "wasp_sensor",
   "name": "Wasp Sensor",
+  "categories": [
+    "helpers.calculate_value",
+    "sensors.motion_presence"
+  ],
   "codeowners": [
     "@benbraun",
     "@dlashua",
