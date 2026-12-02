@@ -22,10 +22,22 @@ jobs:
           ignore: "brands"
   test:
     runs-on: ubuntu-latest
+    env:
+      HA_IMAGE: ghcr.io/home-assistant/home-assistant:2026.11.1
     steps:
       - uses: actions/checkout@v7
-      - name: Test with Home Assistant 2026.11.1
+      - name: Pull Home Assistant test image
+        run: |
+          for delay in 10 30; do
+            if docker pull "$HA_IMAGE"; then
+              exit 0
+            fi
+            echo "Image pull failed. Retrying in ${delay}s."
+            sleep "$delay"
+          done
+          docker pull "$HA_IMAGE"
+      - name: Run tests with Home Assistant
         run: >-
-          docker run --rm -v "$PWD:/work" -w /work
-          --entrypoint python ghcr.io/home-assistant/home-assistant:2026.11.1
+          docker run --pull=never --rm -v "$PWD:/work" -w /work
+          --entrypoint python "$HA_IMAGE"
           -m unittest discover -s tests -v
